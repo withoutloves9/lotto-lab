@@ -139,43 +139,60 @@
     paintDrawStatus();
   };
   syncNow=async function(manual=false){await oldSync04(manual);await syncDraws(manual)};
-  document.querySelector('.version').textContent='v0.4';
+  document.querySelector('.version').textContent='v0.4.1';
   // Preserve raw old local data as a one-time recovery snapshot; never clear storage.
   try{const old=localStorage.getItem(KEY);if(old&&!localStorage.getItem('lotto-lab-pre-v04-backup'))localStorage.setItem('lotto-lab-pre-v04-backup',old)}catch(e){}
-  (function recommendationExtension(){
+  (function extension(seed){
   const recKey='lotto-lab-public-pension-recommendations-v1';
-  let recs=[],recBusy=false,recStatus='추천번호 조회 대기';
+  let recs=[],recBusy=false,recStatus='배포 시점 추천 · 최신 조회 대기';
   const validRec=x=>x&&validRound(x.round)&&validDate(x.date)&&digit6(x.number)&&Array.isArray(x.groups)&&x.groups.join(',')==='1,2,3,4,5'&&x.budget===5000&&x.model==='PENSION-LAB';
   function parseRec(x){if(x?.schema!==1||!Array.isArray(x.predictions)||!x.predictions.every(validRec)||new Set(x.predictions.map(y=>y.round)).size!==x.predictions.length)throw Error('추천 파일 형식 오류');return [...x.predictions].sort((a,b)=>b.round-a.round)}
-  try{recs=parseRec(JSON.parse(localStorage.getItem(recKey)))}catch(e){}
+  recs=parseRec(seed);
+  try{const c=parseRec(JSON.parse(localStorage.getItem(recKey)));for(const r of c)if(!recs.some(x=>x.round===r.round))recs.push(r);recs.sort((a,b)=>b.round-a.round)}catch(e){}
+  const key=(r,g)=>r.round+':'+r.number+':'+g;
+  const state=(r,g)=>pRecords().some(x=>x.round===r.round&&x.number===r.number&&x.group===g&&x.channel==='online'&&x.count>0)?'yes':db.pensionRecStatus?.[key(r,g)]==='no'?'no':'unknown';
+  const names={yes:'구매 완료',no:'미구매',unknown:'미확인'};
+  function setPurchase(round,group,status){
+    const r=recs.find(x=>x.round===round);if(!r||!['yes','no','unknown'].includes(status)||![0,1,2,3,4,5].includes(group))return;
+    const gs=group?[group]:[1,2,3,4,5],next=clone(db);
+    const eligible=gs.filter(g=>state(r,g)!=='yes');
+    if(!eligible.length){toast('이미 구매 기록이 있습니다 · 기존 기록 유지');return}
+    if(status==='yes'&&!confirm(r.round+'회 '+r.number+' / '+eligible.join(', ')+'조를 실제 온라인 구매했나요? '+money(eligible.length*1000)+'을 기록합니다.'))return;
+    next.pension=Array.isArray(next.pension)?next.pension:[];
+    next.pensionRecStatus=next.pensionRecStatus&&typeof next.pensionRecStatus==='object'?next.pensionRecStatus:{};
+    for(const g of eligible){
+      if(status==='yes'){const t={round:r.round,group:g,number:r.number,channel:'online',count:1};if(!next.pension.some(x=>pKey(x)===pKey(t)))next.pension.push(t);delete next.pensionRecStatus[key(r,g)]}
+      else if(status==='no')next.pensionRecStatus[key(r,g)]='no';
+      else delete next.pensionRecStatus[key(r,g)];
+    }
+    try{store04(next);render();toast('구매 상태 저장 · 기존 구매 보존')}catch(e){alert(e.message)}
+  }
+  window.setPensionRecPurchase=setPurchase;
+  const oldMerge=mergeBackup;mergeBackup=function(current,incoming){const m=oldMerge(current,incoming);if(incoming.pensionRecStatus&&typeof incoming.pensionRecStatus==='object'){m.next.pensionRecStatus={...(m.next.pensionRecStatus||{})};for(const [k,v] of Object.entries(incoming.pensionRecStatus))if(/^\d{1,4}:\d{6}:[1-5]$/.test(k)&&v==='no'&&!(k in m.next.pensionRecStatus))m.next.pensionRecStatus[k]=v}return m};
+  function rowButtons(r,g){const v=state(r,g);return '<div class="game" style="flex-wrap:wrap"><b style="min-width:85px">'+g+'조 '+esc(r.number)+'</b><div style="display:flex;gap:4px;flex:1;justify-content:flex-end">'+['yes','no','unknown'].map(x=>'<button style="font-size:11px;padding:6px;'+(x===v?'border-color:var(--gold);color:var(--gold)':'')+'" '+(v==='yes'?'disabled':'')+' onclick="setPensionRecPurchase('+r.round+','+g+',\''+x+'\')">'+names[x]+'</button>').join('')+'</div></div>'}
   function drawRec(){
     if(tab!=='pension'&&tab!=='home')return;
     let el=document.getElementById('pension-rec-card');
-    if(!el){el=document.createElement('div');el.id='pension-rec-card';el.className='card';const form=document.getElementById('pRound')?.closest('.card');if(form)form.before(el);else if(tab==='home')$('main').append(el);else $('main').prepend(el)}
-    const r=recs[0],records=pRecords();
-    const confirmed=r?[1,2,3,4,5].filter(g=>records.some(x=>x.round===r.round&&x.number===r.number&&x.group===g&&x.channel==='online'&&x.count>0)):[];
-    const open=r&&Date.now()<Date.parse(r.date+'T17:00:00+09:00');
+    if(!el){el=document.createElement('div');el.id='pension-rec-card';el.className='card';const form=document.getElementById('pRound')?.closest('.card');if(form)form.before(el);else $('main').insertBefore(el,$('main').querySelector('.card'))}
+    const r=recs[0],confirmed=r?[1,2,3,4,5].filter(g=>state(r,g)==='yes'):[];
     el.innerHTML='<div class="top"><h2>연금복권 주간 추천</h2><span class="pill">PENSION LAB</span></div><p class="muted">'+esc(recStatus)+'</p>'+
-      (!r?'<p class="empty">등록된 추천 없음</p>':'<div class="top"><small>'+r.round+'회 · '+esc(r.date)+' 추첨</small><span class="pill">'+(open?'판매 여부 별도 확인':'지난 추천')+'</span></div><div style="font-size:29px;font-weight:900;letter-spacing:3px;color:var(--gold);margin:12px 0">전 조 '+esc(r.number)+'</div><p>1~5조 각 1매 · 온라인 예정 예산 '+money(r.budget)+'</p><small>이 기기에서 구매 등록된 추천 조: '+confirmed.length+'/5'+(confirmed.length?' ('+confirmed.join(', ')+'조)':'')+' · 미등록은 구매 미확인</small><div class="notice">실제 판매 재고는 확인되지 않았습니다. 추천만으로 구매 완료 처리하지 않습니다. 일부 조만 구매한 경우 실제 구매한 조만 기록하세요.</div><div class="row"><button onclick="copyPensionRec()">번호 복사</button>'+(tab==='home'?'<button onclick="go(\'pension\')">연금복권 상세</button>':'<button onclick="fillPensionRec()" '+(!open?'disabled':'')+'>구매 입력란 채우기</button>')+'</div>')+
-      '<button onclick="syncPensionRec()">추천 동기화</button>'+
-      (recs.length>1?'<details><summary>지난 추천 기록</summary>'+recs.slice(1).map(x=>'<div class="top"><small>'+x.round+'회 · '+esc(x.date)+'</small><b>전 조 '+esc(x.number)+'</b></div>').join('')+'</details>':'');
+      (!r?'<p class="empty">등록된 추천 없음</p>':'<div class="top"><small>'+r.round+'회 · '+esc(r.date)+' 추첨</small><span class="pill">'+confirmed.length+'/5조 구매</span></div><div style="font-size:29px;font-weight:900;letter-spacing:3px;color:var(--gold);margin:12px 0">전 조 '+esc(r.number)+'</div><div class="top"><small>온라인 예정 5,000원</small><b>실제 등록 '+money(confirmed.length*1000)+'</b></div><div class="row" style="margin:8px 0"><button onclick="setPensionRecPurchase('+r.round+',0,\'yes\')">전 조 구매 완료</button><button onclick="setPensionRecPurchase('+r.round+',0,\'no\')">미확인 조 미구매</button></div>'+[1,2,3,4,5].map(g=>rowButtons(r,g)).join('')+'<p class="muted">실제 구매 후 선택하세요. 기존 구매 완료 기록은 자동 삭제하지 않습니다. 판매 재고는 별도 확인해야 합니다.</p><div class="row"><button onclick="copyPensionRec()">번호 복사</button><button onclick="syncPensionRec()">추천 새로고침</button>'+(tab==='home'?'<button onclick="go(\'pension\')">연금 상세</button>':'')+'</div>')+
+      (recs.length>1?'<details><summary>지난 추천 기록</summary>'+recs.slice(1).map(x=>'<div class="top"><small>'+x.round+'회 · '+esc(x.date)+'</small><b>전 조 '+esc(x.number)+'</b></div>'+[1,2,3,4,5].map(g=>rowButtons(x,g)).join('')).join('')+'</details>':'');
   }
   window.copyPensionRec=async()=>{if(!recs.length)return;try{await navigator.clipboard.writeText(recs[0].number);toast('추천번호 복사 완료')}catch(e){alert(recs[0].number)}};
-  window.fillPensionRec=()=>{const r=recs[0];if(!r||Date.now()>=Date.parse(r.date+'T17:00:00+09:00')||tab!=='pension')return;const n=$('pNumber');if(n.value&&!confirm('현재 입력값을 추천번호로 바꿀까요?'))return;$('pRound').value=r.round;n.value=r.number;$('pGroup').value='all';$('pChannel').value='online';$('pCount').value=1;toast('입력만 완료 · 실제 구매 후 조를 확인해 저장하세요')};
   async function syncRec(){
     if(recBusy)return;recBusy=true;
     const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),15000);
-    try{const res=await fetch(new URL('pension-predictions.json',location.href),{cache:'no-store',signal:ctl.signal});if(!res.ok)throw Error('HTTP '+res.status);const f=await res.json();recs=parseRec(f);recStatus='추천 동기화 · '+new Date().toLocaleString('ko-KR');try{localStorage.setItem(recKey,JSON.stringify(f))}catch(e){}}
+    try{const res=await fetch(new URL('pension-predictions.json',location.href),{cache:'no-store',signal:ctl.signal});if(!res.ok)throw Error('HTTP '+res.status);const f=await res.json(),incoming=parseRec(f);for(const r of incoming){const old=recs.find(x=>x.round===r.round);if(old&&old.number!==r.number)throw Error('기존 추천 불일치');}for(const r of incoming)if(!recs.some(x=>x.round===r.round))recs.push(r);recs.sort((a,b)=>b.round-a.round);recStatus='추천 동기화 · '+new Date().toLocaleString('ko-KR');try{localStorage.setItem(recKey,JSON.stringify({schema:1,predictions:recs}))}catch(e){}}
     catch(e){recStatus='추천 조회 실패 · 기존 표시 유지 ('+e.message+')'}
     finally{clearTimeout(timer);recBusy=false;drawRec()}
   }
   window.syncPensionRec=syncRec;
   const previousRender=render;render=function(){previousRender();drawRec()};
-  const previousSync=syncNow;syncNow=async function(manual=false){await previousSync(manual);await syncRec()};
+  const previousSync=syncNow;syncNow=async function(manual=false){await Promise.allSettled([previousSync(manual),syncRec()])};
   setInterval(()=>{if(!document.hidden)syncRec()},300000);
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncRec()});
-  window.addEventListener('online',syncRec);
-})();
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncRec()});window.addEventListener('online',syncRec);
+})({"schema":1,"predictions":[{"round":347,"date":"2026-12-24","number":"614912","groups":[1,2,3,4,5],"budget":5000,"model":"PENSION-LAB"}]});
   render();syncNow(false);
   setInterval(()=>{if(!document.hidden)syncDraws(false)},300000);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncDraws(false)});
