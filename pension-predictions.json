@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "predictions": [
+    {
+      "round": 347,
+      "date": "2026-12-24",
+      "number": "614912",
+      "groups": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "budget": 5000,
+      "model": "PENSION-LAB"
+    }
+  ]
+}
