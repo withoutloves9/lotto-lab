@@ -117,11 +117,11 @@
     '<div class="card"><h2>연금복권 실제 성과</h2><div class="grid">'+metrics04('총 구매',money(s.cost))+metrics04('일시금 당첨',money(s.cash))+metrics04('연금 약정 총액 (세전)',money(s.annuity))+metrics04('확정 손익 (약정 총액 기준)',money(s.net))+metrics04('확정 ROI',s.roi===null?'—':s.roi.toFixed(1)+'%')+metrics04('추첨 대기',money(s.waiting))+'</div><small>당첨금은 수령 확인이 아닌 세전 당첨액. 연금 당첨액은 지급기간 전체의 약정액이며 현재 수령액과 다릅니다.</small>'+groups.map(([n,v])=>'<div class="top"><small>'+n+'</small><b>'+money(v.cost)+' / 일시금 '+money(v.cash)+'</b></div>').join('')+'<hr>'+['1등','2등','3등','4등','5등','6등','7등','보너스','낙첨'].map(k=>'<div class="top"><small>'+k+'</small><b>'+(s.ranks[k]||0)+'매</b></div>').join('')+'</div>'+
     '<div class="card"><h2>구매 내역</h2>'+(!es.length?'<p class="empty">등록된 연금복권 구매 없음</p>':es.map((e,i)=>({e,i})).sort((a,b)=>b.e.round-a.e.round).map(({e,i})=>{const z=scorePension(e,publicFeed.pension.find(x=>x.round===e.round));return '<div class="game"><div style="flex:1"><small>'+e.round+'회 · '+channelName(e.channel)+' · '+e.count+'매</small><div><b>'+e.group+'조 '+esc(e.number)+'</b> · '+z.rank+'</div><small>'+(z.pending?'추첨 대기':z.monthly?'월 '+money(z.monthly*e.count)+' × '+z.months+'개월':money(z.cash*e.count))+'</small></div><button onclick="changePension04('+i+')">수량 정정</button></div>'}).join(''))+'<p class="muted">LAB → JSON 백업에 로또와 연금복권 모두 포함됩니다.</p></div>';
   }
-  tabs.push(['pension','⑦','연금']);
+  tabs[0][2]='로또';tabs.push(['pension','⑦','연금복권']);
   render=function(){
     if(tab==='pension'){
       $('nav').innerHTML=tabs.map(([id,icon,t])=>'<button class="'+(tab===id?'active':'')+'" onclick="go(\''+id+'\')"><span>'+icon+'</span>'+t+'</button>').join('');
-      $('main').innerHTML=(!storageOK?'<div class="notice">브라우저 저장 제한 · 백업을 보관하세요.</div>':'')+pensionView();paintSync();
+      $('main').innerHTML=(!storageOK?'<div class="notice">브라우저 저장 제한 · 백업을 보관하세요.</div>':'')+pensionView();$('main').insertAdjacentHTML('afterbegin','<div class="row"><button onclick="go(\'home\')">로또 6/45</button><button onclick="go(\'pension\')" class="primary">연금복권 720+</button></div>');paintSync();
     }else{
       oldRender04();
       if(tab==='home'){
@@ -139,7 +139,7 @@
     paintDrawStatus();
   };
   syncNow=async function(manual=false){await oldSync04(manual);await syncDraws(manual)};
-  document.querySelector('.version').textContent='v0.4.1';
+  document.querySelector('.version').textContent='v0.4.2';
   // Preserve raw old local data as a one-time recovery snapshot; never clear storage.
   try{const old=localStorage.getItem(KEY);if(old&&!localStorage.getItem('lotto-lab-pre-v04-backup'))localStorage.setItem('lotto-lab-pre-v04-backup',old)}catch(e){}
   (function extension(seed){
@@ -171,12 +171,12 @@
   const oldMerge=mergeBackup;mergeBackup=function(current,incoming){const m=oldMerge(current,incoming);if(incoming.pensionRecStatus&&typeof incoming.pensionRecStatus==='object'){m.next.pensionRecStatus={...(m.next.pensionRecStatus||{})};for(const [k,v] of Object.entries(incoming.pensionRecStatus))if(/^\d{1,4}:\d{6}:[1-5]$/.test(k)&&v==='no'&&!(k in m.next.pensionRecStatus))m.next.pensionRecStatus[k]=v}return m};
   function rowButtons(r,g){const v=state(r,g);return '<div class="game" style="flex-wrap:wrap"><b style="min-width:85px">'+g+'조 '+esc(r.number)+'</b><div style="display:flex;gap:4px;flex:1;justify-content:flex-end">'+['yes','no','unknown'].map(x=>'<button style="font-size:11px;padding:6px;'+(x===v?'border-color:var(--gold);color:var(--gold)':'')+'" '+(v==='yes'?'disabled':'')+' onclick="setPensionRecPurchase('+r.round+','+g+',\''+x+'\')">'+names[x]+'</button>').join('')+'</div></div>'}
   function drawRec(){
-    if(tab!=='pension'&&tab!=='home')return;
+    if(tab!=='pension')return;
     let el=document.getElementById('pension-rec-card');
-    if(!el){el=document.createElement('div');el.id='pension-rec-card';el.className='card';const form=document.getElementById('pRound')?.closest('.card');if(form)form.before(el);else $('main').insertBefore(el,$('main').querySelector('.card'))}
+    if(!el){el=document.createElement('div');el.id='pension-rec-card';el.className='card';const form=document.getElementById('pRound')?.closest('.card');if(form)form.before(el);else $('main').prepend(el)}
     const r=recs[0],confirmed=r?[1,2,3,4,5].filter(g=>state(r,g)==='yes'):[];
     el.innerHTML='<div class="top"><h2>연금복권 주간 추천</h2><span class="pill">PENSION LAB</span></div><p class="muted">'+esc(recStatus)+'</p>'+
-      (!r?'<p class="empty">등록된 추천 없음</p>':'<div class="top"><small>'+r.round+'회 · '+esc(r.date)+' 추첨</small><span class="pill">'+confirmed.length+'/5조 구매</span></div><div style="font-size:29px;font-weight:900;letter-spacing:3px;color:var(--gold);margin:12px 0">전 조 '+esc(r.number)+'</div><div class="top"><small>온라인 예정 5,000원</small><b>실제 등록 '+money(confirmed.length*1000)+'</b></div><div class="row" style="margin:8px 0"><button onclick="setPensionRecPurchase('+r.round+',0,\'yes\')">전 조 구매 완료</button><button onclick="setPensionRecPurchase('+r.round+',0,\'no\')">미확인 조 미구매</button></div>'+[1,2,3,4,5].map(g=>rowButtons(r,g)).join('')+'<p class="muted">실제 구매 후 선택하세요. 기존 구매 완료 기록은 자동 삭제하지 않습니다. 판매 재고는 별도 확인해야 합니다.</p><div class="row"><button onclick="copyPensionRec()">번호 복사</button><button onclick="syncPensionRec()">추천 새로고침</button>'+(tab==='home'?'<button onclick="go(\'pension\')">연금 상세</button>':'')+'</div>')+
+      (!r?'<p class="empty">등록된 추천 없음</p>':'<div class="top"><small>'+r.round+'회 · '+esc(r.date)+' 추첨</small><span class="pill">'+confirmed.length+'/5조 구매</span></div><div style="font-size:29px;font-weight:900;letter-spacing:3px;color:var(--gold);margin:12px 0">전 조 '+esc(r.number)+'</div><div class="top"><small>온라인 예정 5,000원</small><b>실제 등록 '+money(confirmed.length*1000)+'</b></div><div class="row" style="margin:8px 0"><button onclick="setPensionRecPurchase('+r.round+',0,\'yes\')">전 조 구매 완료</button><button onclick="setPensionRecPurchase('+r.round+',0,\'no\')">미확인 조 미구매</button></div>'+[1,2,3,4,5].map(g=>rowButtons(r,g)).join('')+'<p class="muted">실제 구매 후 선택하세요. 기존 구매 완료 기록은 자동 삭제하지 않습니다. 판매 재고는 별도 확인해야 합니다.</p><div class="row"><button onclick="copyPensionRec()">번호 복사</button><button onclick="syncPensionRec()">추천 새로고침</button>' + '</div>')+
       (recs.length>1?'<details><summary>지난 추천 기록</summary>'+recs.slice(1).map(x=>'<div class="top"><small>'+x.round+'회 · '+esc(x.date)+'</small><b>전 조 '+esc(x.number)+'</b></div>'+[1,2,3,4,5].map(g=>rowButtons(x,g)).join('')).join('')+'</details>':'');
   }
   window.copyPensionRec=async()=>{if(!recs.length)return;try{await navigator.clipboard.writeText(recs[0].number);toast('추천번호 복사 완료')}catch(e){alert(recs[0].number)}};
