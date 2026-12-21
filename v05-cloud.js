@@ -50,7 +50,7 @@
   function setInfo(s){info=s;paint()}
   async function request(path,opts={}){
     const ctrl=new AbortController(),t=setTimeout(()=>ctrl.abort(),20000);
-    try{const r=await fetch(url+path,{...opts,signal:ctrl.signal,cache:'no-store',headers:{apikey:key,Accept:'application/json','Content-Type':'application/json',...(opts.headers||{})}});let raw=await r.text(),data=null;try{data=raw?JSON.parse(raw):null}catch(e){}if(!r.ok){let err=Error('서버 응답 '+r.status);err.status=r.status;throw err}return data}finally{clearTimeout(t)}
+    try{const r=await fetch(url+path,{...opts,signal:ctrl.signal,cache:'no-store',headers:{apikey:key,Accept:'application/json','Content-Type':'application/json',...(opts.headers||{})}});let raw=await r.text(),data=null;try{data=raw?JSON.parse(raw):null}catch(e){}if(!r.ok){const code=data?.error_code||data?.code||'';const messages={invalid_credentials:'이메일 또는 비밀번호가 일치하지 않습니다.',email_not_confirmed:'이메일 인증이 완료되지 않았습니다.',over_request_rate_limit:'로그인 요청이 너무 많습니다. 잠시 후 다시 시도하세요.',user_banned:'사용이 제한된 계정입니다.'};let err=Error(messages[code]||(r.status===400&&/invalid login credentials/i.test(String(data?.msg||data?.message||data?.error_description||''))?'이메일 또는 비밀번호가 일치하지 않습니다.':'서버 응답 '+r.status+' · '+(code||'요청 실패')));err.status=r.status;throw err}return data}finally{clearTimeout(t)}
   }
   function storeSession(s){
     if(!s?.access_token||!s?.refresh_token||!s?.user?.id)throw Error('로그인 응답 확인 필요');
@@ -100,17 +100,21 @@
   }
   window.cloudLogin05=async function(ev){
     ev.preventDefault();if(authBusy||busy)return;authBusy=true;
+    const button=$('cloudSubmit05'),email=$('cloudEmail05').value.trim(),password=$('cloudPass05').value;
+    if(button){button.disabled=true;button.textContent='로그인 확인 중…'}
+    setInfo('로그인 확인 중…');
+    let authenticated=false;
     try{
-      const email=$('cloudEmail05').value.trim(),password=$('cloudPass05').value;$('cloudPass05').value='';
       const s=await request('/auth/v1/token?grant_type=password',{method:'POST',body:JSON.stringify({email,password})});
       const uid=s?.user?.id;if(!uid)throw Error('계정 확인 필요');
-      if(owner&&owner!==uid)throw Error('이 기기는 다른 계정에 연결되어 있습니다. 데이터 보호를 위해 전송하지 않습니다.');
-      if(!owner&&!confirm('현재 기기의 기존 기록을 이 계정에 안전 병합할까요? 개인 데이터가 이 계정의 비공개 DB로 전송됩니다.'))return;
+      if(owner&&owner!==uid)throw Error('이 기기는 다른 계정에 연결되어 있습니다. 기존 기록은 전송하지 않습니다.');
+      if(!owner&&!confirm('로그인 성공! 현재 기기의 기존 기록을 이 계정에 안전 병합할까요?')){setInfo('로그인 확인 성공 · 데이터 이전 취소');return}
       if(!owner){const raw=localStorage.getItem(KEY);if(raw&&!localStorage.getItem(backupKey))localStorage.setItem(backupKey,raw);localStorage.setItem(ownerKey,uid);owner=uid}
-      storeSession(s);active=true;setInfo('로그인 완료 · 초기 병합 준비');render();
-    }catch(e){setInfo('로그인 실패 또는 연결 취소 · '+e.message)}
-    finally{authBusy=false;if(active)sync(true)}
+      storeSession(s);active=true;authenticated=true;setInfo('로그인 성공 · 클라우드 데이터 이전 시작');
+    }catch(e){const msg='로그인 실패: '+(e.name==='AbortError'?'서버 응답 시간 초과':e.message);setInfo(msg);alert(msg)}
+    finally{authBusy=false;if(button){button.disabled=false;button.textContent='로그인 및 안전 이전'}if(authenticated){render();sync(true)}}
   };
+  window.cloudTogglePass05=function(){const p=$('cloudPass05');if(p)p.type=p.type==='password'?'text':'password'};
   window.cloudLogout05=async function(){if(busy||authBusy){toast('동기화 중에는 로그아웃할 수 없습니다');return}active=false;const s=session;session=null;sessionStorage.removeItem(sessKey);try{if(s?.access_token)await request('/auth/v1/logout',{method:'POST',headers:{Authorization:'Bearer '+s.access_token}})}catch(e){}setInfo('로그아웃 · 기존 기기 기록은 유지');render()};
   window.cloudSync05=()=>sync(true);
   window.cloudBackup05=function(){download('lotto-lab-local-'+new Date().toISOString().slice(0,10)+'.json',JSON.stringify(db,null,2),'application/json')};
@@ -121,11 +125,11 @@
   };
   window.cloudDownload05=async function(rev){try{if(!Number.isSafeInteger(rev)||rev<1)return;const h=await ensure(),a=await request('/rest/v1/lotto_private_snapshots?select=data&revision=eq.'+rev+'&limit=1',{headers:h});if(!a?.[0]?.data)throw Error('백업 없음');download('lotto-lab-cloud-r'+rev+'.json',JSON.stringify(a[0].data,null,2),'application/json')}catch(e){setInfo('백업 다운로드 실패 · '+e.message)}};
   function panel(){
-    return '<div class="card"><div class="top"><h2>개인 클라우드 / 백업</h2><span class="pill">v0.5</span></div><p class="muted" data-cloud-state></p>'+
-      (active&&session?'<p>계정 연결됨 · '+esc(session.user?.email||'개인 계정')+'</p><div class="row"><button onclick="cloudSync05()">지금 동기화</button><button onclick="cloudLogout05()">로그아웃</button></div><button onclick="cloudHistory05()">클라우드 백업 목록</button><div id="cloudHistoryList05"></div>':'<p>최초 한 번 Supabase 프로젝트에 개인 이메일 계정을 생성한 뒤 로그인하세요. 로그인 시 이 기기의 기존 기록을 확인 후 안전 병합합니다.</p><a href="https://supabase.com/dashboard/project/chqplodvbifszssnufgn/auth/users" target="_blank" rel="noopener">개인 계정 생성 (Supabase Authentication)</a><form onsubmit="cloudLogin05(event)"><label>이메일</label><input id="cloudEmail05" type="email" autocomplete="username" required><label>비밀번호</label><input id="cloudPass05" type="password" autocomplete="current-password" required><button class="primary">로그인 및 안전 이전</button></form>')+
+    return '<div class="card"><div class="top"><h2>개인 클라우드 / 백업</h2><span class="pill">v0.5.1</span></div><p data-cloud-state role="status" aria-live="polite" style="font-weight:700;color:var(--gold);overflow-wrap:anywhere"></p>'+
+      (active&&session?'<p>계정 연결됨 · '+esc(session.user?.email||'개인 계정')+'</p><div class="row"><button onclick="cloudSync05()">지금 동기화</button><button onclick="cloudLogout05()">로그아웃</button></div><button onclick="cloudHistory05()">클라우드 백업 목록</button><div id="cloudHistoryList05"></div>':'<p>최초 한 번 Supabase 프로젝트에 개인 이메일 계정을 생성한 뒤 로그인하세요. 로그인 시 이 기기의 기존 기록을 확인 후 안전 병합합니다.</p><a href="https://supabase.com/dashboard/project/chqplodvbifszssnufgn/auth/users" target="_blank" rel="noopener">개인 계정 생성 (Supabase Authentication)</a><form onsubmit="cloudLogin05(event)"><label>이메일</label><input id="cloudEmail05" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" required><label>비밀번호</label><input id="cloudPass05" type="password" autocomplete="current-password" required><button type="button" onclick="cloudTogglePass05()">비밀번호 보기 / 숨기기</button><button id="cloudSubmit05" type="submit" class="primary">로그인 및 안전 이전</button></form>')+
       '<div class="row"><button onclick="cloudBackup05()">현재 JSON 백업</button><button onclick="cloudOldBackup05()">최초 이전 전 백업</button></div><small>백업은 변경 시 새 버전으로 보관하며 이전 버전을 수정/삭제하지 않습니다. 다른 기기에서는 같은 계정으로 로그인하세요. 로그아웃 후에도 이 기기에 기존 기록은 남습니다. 공유 기기 사용 주의. 충돌은 자동 덮어쓰기하지 않습니다.</small></div>';
   }
-  const originalRender05=render;render=function(){originalRender05();if(tab==='lab')$('main').insertAdjacentHTML('afterbegin',panel());else if(tab==='home'||tab==='pension')$('main').insertAdjacentHTML('beforeend','<div class="card"><div class="top"><small data-cloud-state></small><button onclick="go(\'lab\')">클라우드 / 백업</button></div></div>');paint()};
+  const originalRender05=render;render=function(){if(tab==='lab'&&!active&&(authBusy||['cloudEmail05','cloudPass05'].includes(document.activeElement?.id))&&$('cloudEmail05')){paint();return}originalRender05();if(tab==='lab')$('main').insertAdjacentHTML('afterbegin',panel());else if(tab==='home'||tab==='pension')$('main').insertAdjacentHTML('beforeend','<div class="card"><div class="top"><small data-cloud-state></small><button onclick="go(\'lab\')">클라우드 / 백업</button></div></div>');paint()};
   const originalSave05=save;save=function(){const result=originalSave05();if(result&&active){clearTimeout(timer);timer=setTimeout(()=>sync(false),800)}return result};
   render();if(active)sync(false);
   setInterval(()=>{if(active&&!document.hidden)sync(false)},15000);
