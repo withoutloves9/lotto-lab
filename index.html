@@ -97,4 +97,4 @@ function retryScan(){if(lastPhoto)recognize(lastPhoto);else toast('사진을 먼
 
 const originalRender=render;render=function(){originalRender();if(tab==='lab')loadRound();paintSync()};render();
 if(syncConfig)syncNow(false);setInterval(()=>{if(syncConfig&&!document.hidden)syncNow(false)},300000);document.addEventListener('visibilitychange',()=>{if(!document.hidden&&syncConfig)syncNow(false)});window.addEventListener('online',()=>{if(syncConfig)syncNow(false)});
-</script><script src="./v04.js?v=0.5"></script><script src="./v05-cloud.js?v=0.5"></script></body></html>
+</script><script src="./v04.js?v=0.5"></script><script src="./v05-cloud.js?v=0.5.1"></script></body></html>
