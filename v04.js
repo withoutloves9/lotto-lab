@@ -1,5 +1,20 @@
 (function installV04(){
   'use strict';
+  (function publicHelper(){
+  const url='https://chqplodvbifszssnufgn.supabase.co',key='sb_publishable_lZkNY3MAAWmCa-GpS165Xw_H1LymnLH';
+  window.lottoPublicConfig05={url,key};
+  window.readLottoFeed05=async function(kind,signal){
+    let all=[],last=0;
+    for(let i=0;i<25;i++){
+      const u=new URL(url+'/rest/v1/lotto_public_feed');
+      u.search=new URLSearchParams({select:'round,payload',kind:'eq.'+kind,round:'gt.'+last,order:'round.asc',limit:'500'}).toString();
+      const res=await fetch(u,{headers:{apikey:key,Accept:'application/json'},signal,cache:'no-store'});
+      if(!res.ok)throw Error('DB HTTP '+res.status);
+      const a=await res.json();if(!Array.isArray(a)||a.some(x=>!Number.isInteger(x.round)||x.round<=last||x.payload?.round!==x.round))throw Error('DB 데이터 형식 오류');
+      all.push(...a.map(x=>x.payload));if(a.length<500)return all;last=a.at(-1).round;
+    }throw Error('DB 조회 한도');
+  };
+})();
   const oldRender04=render, oldSync04=syncNow, oldMerge04=mergeBackup;
   const oldRestore04=restore;
   let publicFeed={lotto:[],pension:[]}, drawStatus='공개 당첨 결과 연결 대기', drawBusy=false;
@@ -52,9 +67,9 @@
     if(drawBusy)return;drawBusy=true;
     const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),15000);
     try{
-      const res=await fetch(new URL('draw-results.json',location.href),{cache:'no-store',signal:ctl.signal});
-      if(!res.ok)throw Error('HTTP '+res.status);
-      const feed=await res.json();
+      let feed;
+      try{const [lotto,pension]=await Promise.all([window.readLottoFeed05('lotto_draw',ctl.signal),window.readLottoFeed05('pension_draw',ctl.signal)]);if(!lotto.length||!pension.length)throw Error('DB 초기 데이터 누락');feed={schema:1,lotto,pension};}
+      catch(e){const res=await fetch(new URL('draw-results.json',location.href),{cache:'no-store',signal:ctl.signal});if(!res.ok)throw Error('HTTP '+res.status);feed=await res.json();}
       if(feed.schema!==1||!Array.isArray(feed.lotto)||!Array.isArray(feed.pension)||!feed.lotto.every(validLottoDraw)||!feed.pension.every(validPensionDraw)||new Set(feed.lotto.map(x=>x.round)).size!==feed.lotto.length||new Set(feed.pension.map(x=>x.round)).size!==feed.pension.length)throw Error('결과 파일 형식 확인 필요');
       const m=mergeDraws(db,feed);
       if(m.changed)store04(m.next);
@@ -139,7 +154,7 @@
     paintDrawStatus();
   };
   syncNow=async function(manual=false){await oldSync04(manual);await syncDraws(manual)};
-  document.querySelector('.version').textContent='v0.4.2';
+  document.querySelector('.version').textContent='v0.5';
   // Preserve raw old local data as a one-time recovery snapshot; never clear storage.
   try{const old=localStorage.getItem(KEY);if(old&&!localStorage.getItem('lotto-lab-pre-v04-backup'))localStorage.setItem('lotto-lab-pre-v04-backup',old)}catch(e){}
   (function extension(seed){
@@ -183,7 +198,7 @@
   async function syncRec(){
     if(recBusy)return;recBusy=true;
     const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),15000);
-    try{const res=await fetch(new URL('pension-predictions.json',location.href),{cache:'no-store',signal:ctl.signal});if(!res.ok)throw Error('HTTP '+res.status);const f=await res.json(),incoming=parseRec(f);for(const r of incoming){const old=recs.find(x=>x.round===r.round);if(old&&old.number!==r.number)throw Error('기존 추천 불일치');}for(const r of incoming)if(!recs.some(x=>x.round===r.round))recs.push(r);recs.sort((a,b)=>b.round-a.round);recStatus='추천 동기화 · '+new Date().toLocaleString('ko-KR');try{localStorage.setItem(recKey,JSON.stringify({schema:1,predictions:recs}))}catch(e){}}
+    try{let f;try{const predictions=await window.readLottoFeed05('pension_prediction',ctl.signal);if(!predictions.length)throw Error('DB 초기 데이터 누락');f={schema:1,predictions};}catch(e){const res=await fetch(new URL('pension-predictions.json',location.href),{cache:'no-store',signal:ctl.signal});if(!res.ok)throw Error('HTTP '+res.status);f=await res.json();}const incoming=parseRec(f);for(const r of incoming){const old=recs.find(x=>x.round===r.round);if(old&&old.number!==r.number)throw Error('기존 추천 불일치');}for(const r of incoming)if(!recs.some(x=>x.round===r.round))recs.push(r);recs.sort((a,b)=>b.round-a.round);recStatus='추천 동기화 · '+new Date().toLocaleString('ko-KR');try{localStorage.setItem(recKey,JSON.stringify({schema:1,predictions:recs}))}catch(e){}}
     catch(e){recStatus='추천 조회 실패 · 기존 표시 유지 ('+e.message+')'}
     finally{clearTimeout(timer);recBusy=false;drawRec()}
   }
